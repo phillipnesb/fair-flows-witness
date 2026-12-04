@@ -1,0 +1,27 @@
+name: run
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  quick:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.8"}
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: macos-latest, python: "3.12"}
+          - {os: windows-latest, python: "3.12"}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: One run, quick tier
+        run: python witness.py --tier quick --offline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ matrix.os }}-${{ matrix.python }}
+          path: witness-report/
