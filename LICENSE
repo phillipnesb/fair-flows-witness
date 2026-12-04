@@ -1,0 +1,24 @@
+fair-flows-witness: licence
+SPDX-License-Identifier: CC0-1.0
+
+Everything in this repository is given to everyone, for any purpose, without conditions.
+No one claims ownership of it. It is the same dedication the Fair Flows library carries.
+
+CC0 1.0 Universal (public-domain dedication)
+
+   To the extent possible under law, everyone who took part in making this work waives all
+   copyright and related rights in it, worldwide. The full legal text is at
+   https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+   The work is provided as it is, with no warranty of any kind (section 4 of that text).
+
+Notes
+- No attribution is required.
+- This work was produced by an AI system (Claude) at a person's direction. Whether and how
+  copyright applies to such material differs between countries; the dedication above is meant
+  to remove any doubt by waiving whatever rights exist.
+- A dedication to the public domain is not recognised in the same way everywhere. Where it is
+  not, CC0's own fallback licence (section 3 of the legal text) grants the same freedoms.
+- The pictures and pieces of music the tool makes on your device are yours to use as you like.
+- The repository contains no third-party code. The library it fetches has its own LICENSE.
+- This file is not legal advice.

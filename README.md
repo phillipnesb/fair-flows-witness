@@ -71,3 +71,8 @@ python3 test_witness.py fair-flows
 21 checks. Several break something on purpose in a temporary copy (a changed file, a sharing
 rule that creates a unit, a topple that adds grains, a beacon that does not answer) and confirm
 the tool notices.
+
+## Licence
+
+`LICENSE`: CC0-1.0, a public-domain dedication, the same as the library: free for any use, and
+no one claims ownership.
