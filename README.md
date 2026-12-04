@@ -31,7 +31,9 @@ and JSON beside it.
    wrote the library at a person's direction. It is labelled speculative and unverified. It
    names published sources and does not open them. The checks above are not evidence for it.
 5. **Made from this run.** A picture and a short piece of music made by a fixed recipe from the
-   run's entropy and simulation data. They are labelled imagination: they show nothing about
+   run's entropy and simulation data. Each has two shapes, and the entropy picks one: the picture
+   is a settled sandpile, or one sharing run woven sweep by sweep; the piece is plucked strings
+   following every move, or two bells (the fullest and the emptiest holder) closing in. They are labelled imagination: they show nothing about
    the mathematics and nothing about a mind. They are the last thing in the report.
 
 ## Options
@@ -68,7 +70,7 @@ git clone --depth 1 https://github.com/phillipnesb/fair-flows
 python3 test_witness.py fair-flows
 ```
 
-21 checks. Several break something on purpose in a temporary copy (a changed file, a sharing
+28 checks. Several break something on purpose in a temporary copy (a changed file, a sharing
 rule that creates a unit, a topple that adds grains, a beacon that does not answer) and confirm
 the tool notices.
 

@@ -33,7 +33,7 @@ BEACONS = [                                    # public sources of randomness, r
     ("drand (League of Entropy)", "https://api.drand.sh/public/latest", "randomness"),
     ("NIST randomness beacon", "https://beacon.nist.gov/beacon/2.0/pulse/last", "outputValue"),
 ]
-VERSION = "1"
+VERSION = "2"
 
 
 def say(*a):
@@ -157,7 +157,7 @@ def simulate_sharing(S, rng, trials=5):
                 f = [c + rng.randrange(0, 301) for _ in range(n)]
                 S0, Q0, E0 = sum(f), S.Q(f), S.E(f)
                 sweeps = vol = traf = diss = prod = 0
-                moves, energy = [], [E0]
+                moves, energy, states = [], [E0], [list(f)]
                 while True:
                     moved = False
                     for (u, v) in pairs:
@@ -170,6 +170,7 @@ def simulate_sharing(S, rng, trials=5):
                         break
                     sweeps += 1
                     energy.append(S.E(f))
+                    states.append(list(f))
                 checks = [sum(f) == S0, min(f) >= c, S.E(f) + diss == E0, S.Q(f) + diss == Q0,
                           2 * vol <= 2 * traf <= E0, prod <= E0 // 2, sweeps <= E0 // 2,
                           all(f[u] <= f[v] + 1 for u, v in pairs), max(f) - min(f) <= D]
@@ -177,7 +178,7 @@ def simulate_sharing(S, rng, trials=5):
                 rows.append(dict(top=name, n=n, D=D, E0=E0, sweeps=sweeps, moves=prod,
                                  spread=max(f) - min(f)))
                 if name == "ring" and n == 16 and (trace is None or len(moves) > len(trace["moves"])):
-                    trace = dict(n=n, moves=moves, energy=energy, final=list(f), floor=c)
+                    trace = dict(n=n, moves=moves, energy=energy, states=states, final=list(f), floor=c)
     return rows, viol, trace
 
 
@@ -257,7 +258,7 @@ def hsl(h, s, l):
     return "hsl(%d,%d%%,%d%%)" % (h % 360, s, l)
 
 
-def make_picture(seed, trace):
+def picture_pile(seed, trace):
     """An SVG: the settled pile above, and under it the energy of one sharing run falling
     sweep by sweep, drawn as a shore."""
     g, drops, topples = art_pile(seed)
@@ -285,8 +286,74 @@ def make_picture(seed, trace):
     o.append('<text x="%d" y="%d" text-anchor="end" font-family="serif" font-style="italic" font-size="15" fill="%s">made, not checked</text>' % (W - 10, H - 10, cols[3]))
     o.append("</svg>")
     facts = dict(grid=size, drops=[dict(row=r, col=c, grains=k) for r, c, k in drops], topples=topples,
-                 hue=hue, sweeps_drawn=len(e) - 1)
-    return "\n".join(o), facts, g
+                 hue=hue, sweeps_drawn=len(e) - 1, shape="pile")
+    facts["caption"] = ("A sandpile on a %d by %d grid: %s, settled by the toppling rule in %s topples. Colour is the "
+                        "number of grains left in each cell. The shore under it is the energy of one sharing run, "
+                        "falling sweep by sweep over %d sweeps." % (
+                            size, size, "; ".join("%d grains at row %d, column %d" % (k, r, c) for r, c, k in drops),
+                            "{:,}".format(topples), len(e) - 1))
+    facts["short"] = "a sandpile settled in {:,} topples".format(topples)
+    chars = " .:#"                                             # for a terminal: one character per two rows
+    text = "\n".join("".join(chars[max(g[r][c], g[r + 1][c])] for c in range(size)) for r in range(0, size - 1, 2))
+    return "\n".join(o), facts, text
+
+
+def sample_rows(rows, most):
+    """At most `most` of the rows, evenly spaced, always with the first and the last."""
+    if len(rows) <= most:
+        return list(rows)
+    return [rows[round(k * (len(rows) - 1) / (most - 1))] for k in range(most)]
+
+
+def picture_weave(seed, trace):
+    """An SVG: one sharing run on a ring of sixteen, read downward. Each row is a sweep, each
+    column a holder, and the colour is how much that holder has. Uneven at the top, at rest at
+    the bottom."""
+    states = trace["states"]
+    rows = sample_rows(states, 56)
+    n = len(rows[0])
+    mean = sum(states[0]) / n
+    far = max(max(abs(v - mean) for v in r) for r in states) or 1
+    def place(v):                                              # 0 to 1; a square root keeps small gaps visible
+        d = (v - mean) / far
+        return 0.5 + 0.5 * math.copysign(math.sqrt(abs(d)), d)
+    hue = seed[0] * 360 // 256
+    W, rh = 686, 15
+    cw = W / n
+    H = rh * len(rows) + 64
+    def col(v):
+        t = place(v)
+        return hsl(hue + 200 * (1 - t), 55, 14 + 66 * t)
+    o = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" role="img" aria-label="Sixteen columns of colour, uneven at the top and nearly one colour at the bottom">' % (W, H),
+         '<rect width="%d" height="%d" fill="%s"/>' % (W, H, hsl(hue, 30, 8))]
+    for k, r in enumerate(rows):
+        for j, v in enumerate(r):
+            o.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="%s"/>' % (j * cw, k * rh, cw - 2, rh - 1, col(v)))
+    y = rh * len(rows) + 12
+    for j, v in enumerate(states[-1]):                         # the ring at rest, drawn once more, taller
+        o.append('<rect x="%.1f" y="%d" width="%.1f" height="26" fill="%s"/>' % (j * cw, y, cw - 2, col(v)))
+    o.append('<text x="%d" y="%d" text-anchor="end" font-family="serif" font-style="italic" font-size="15" fill="%s">made, not checked</text>' % (W - 10, H - 8, hsl(hue + 190, 80, 80)))
+    o.append("</svg>")
+    spread0, spread1 = max(states[0]) - min(states[0]), max(states[-1]) - min(states[-1])
+    facts = dict(shape="weave", holders=n, sweeps=len(states) - 1, rows_drawn=len(rows), hue=hue,
+                 spread_at_start=spread0, spread_at_rest=spread1)
+    facts["caption"] = ("One run of the sharing rule on a ring of %d holders, read downward: each row is a sweep "
+                        "(%d sweeps%s), each column a holder, and the colour is how far that holder is above or below the average "
+                        "(on a curve that keeps small gaps visible). The widest "
+                        "gap between two holders was %d units at the start and %d at rest. The band at the bottom is "
+                        "the ring at rest." % (n, len(states) - 1, "" if len(rows) == len(states) else ", %d of them drawn" % len(rows),
+                                               spread0, spread1))
+    facts["short"] = "a ring of %d holders settling over %d sweeps" % (n, len(states) - 1)
+    chars = " .:-=+*#"
+    text = "\n".join("".join(chars[min(7, int(8 * place(v)))] * 3 for v in r) for r in sample_rows(states, 22))
+    return "\n".join(o), facts, text
+
+
+def make_picture(seed, trace):
+    """One of two shapes, chosen by the run's entropy. Returns (svg, facts, text for a terminal)."""
+    if trace and trace.get("states") and seed[4] % 2:
+        return picture_weave(seed, trace)
+    return picture_pile(seed, trace)
 
 
 def pluck(freq, dur, sr, rng, bright, ring=0.996):
@@ -309,7 +376,109 @@ def pluck(freq, dur, sr, rng, bright, ring=0.996):
     return out
 
 
+def write_wav(L, R, sr):
+    """Two lists of samples to the bytes of a 16-bit stereo WAV, evened out and soft-limited."""
+    el, er = math.sqrt(sum(v * v for v in L)), math.sqrt(sum(v * v for v in R))
+    if el > 0 and er > 0:
+        k = math.sqrt(el / er)
+        L, R = [v / k for v in L], [v * k for v in R]
+    peak = max(max(map(abs, L)), max(map(abs, R)), 1e-9)
+    buf = io.BytesIO()
+    w = wave.open(buf, "wb")
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
+    frames = bytearray()
+    for i in range(len(L)):
+        frames += struct.pack("<hh", int(29000 * math.tanh(1.2 * L[i] / peak) / math.tanh(1.2)),
+                              int(29000 * math.tanh(1.2 * R[i] / peak) / math.tanh(1.2)))
+    w.writeframes(bytes(frames))
+    w.close()
+    return buf.getvalue()
+
+
+def bell(freq, dur, sr, parts):
+    """A struck bell: a few partials at ratios that are not whole numbers, each dying at its own
+    rate. Each partial is a damped resonator, so the inner loop is arithmetic only."""
+    n = int(dur * sr)
+    out = [0.0] * n
+    for ratio, amp, tau in parts:
+        f = freq * ratio
+        if f > 0.45 * sr:
+            continue
+        w = 2 * math.pi * f / sr
+        r = math.exp(-1.0 / (tau * sr))
+        a, b = 2 * r * math.cos(w), r * r
+        y1, y2 = amp * math.sin(w), 0.0
+        for i in range(n):
+            out[i] += y1
+            y1, y2 = a * y1 - b * y2, y1
+    return out
+
+
+def music_bells(seed, trace):
+    """A WAV, in memory. Two bells. At each sweep of one sharing run on a ring of sixteen, the low
+    bell sounds the emptiest holder and the high bell the fullest, as scale steps away from the
+    average. They begin far apart and come toward each other. No held note: silence is the level."""
+    sr = 22050
+    mode_name, mode = MODES[seed[1] % len(MODES)]
+    root = 45 + seed[2] % 12
+    unit = 0.55 + (seed[3] % 8) * 0.03
+    states = trace["states"]
+    n = len(states[0])
+    mean = sum(states[0]) / n                                  # the total never changes, so neither does this
+    spread0 = max(max(states[0]) - min(states[0]), 1)
+    def degree(v):
+        d = 2.0 * (v - mean) / spread0                         # about -1 to 1 at the start
+        return int(round(8 * math.copysign(math.sqrt(abs(d)), d)))   # a square root keeps small gaps audible
+    def freq(deg):
+        o, d = divmod(deg + len(mode) + 3, len(mode))          # the average sits a little over an octave above the root
+        return 440.0 * 2 ** ((root + 12 * o + mode[d] - 69) / 12)
+    pairs = []
+    for st in sample_rows(states, 34):
+        p = (degree(min(st)), degree(max(st)), (max(st) - min(st)) / spread0)
+        if len(pairs) < 2 or not (pairs[-1][:2] == p[:2] == pairs[-2][:2]):     # the same pair at most twice running
+            pairs.append(p)
+    body = [(1.0, 1.0, 1.4), (2.76, 0.45, 0.7)]
+    last = [(1.0, 1.0, 3.2), (2.76, 0.5, 1.6), (5.4, 0.2, 0.7)]
+    total = 1.0 + unit * len(pairs) + 8.0
+    N = int(total * sr)
+    L, R = [0.0] * N, [0.0] * N
+    for k, (lo_d, hi_d, gap) in enumerate(pairs):
+        final = k == len(pairs) - 1
+        gain = 1.7 if final else 0.35 + 0.6 * math.sqrt(gap)   # the last pair is the arrival
+        for d, at, pan in ((lo_d, 1.0 + unit * k, 0.3), (hi_d, 1.0 + unit * (k + 0.5), 0.7)):
+            sig = bell(freq(d), 9.0 if final else 2.2, sr, last if final else body)
+            i0 = int(at * sr)
+            gl, gr = gain * math.cos(pan * math.pi / 2), gain * math.sin(pan * math.pi / 2)
+            for i, v in enumerate(sig):
+                if i0 + i >= N:
+                    break
+                L[i0 + i] += v * gl
+                R[i0 + i] += v * gr
+    fade = int(2.0 * sr)                                       # let the last pair go quietly
+    for i in range(fade):
+        g = i / fade
+        L[N - 1 - i] *= g
+        R[N - 1 - i] *= g
+    apart0, apart1 = pairs[0][1] - pairs[0][0], pairs[-1][1] - pairs[-1][0]
+    facts = dict(shape="bells", mode=mode_name, root=NOTE_NAMES[root % 12], seconds=round(total, 1),
+                 notes=2 * len(pairs), sweeps=len(states) - 1, steps_apart_at_start=apart0, steps_apart_at_rest=apart1)
+    facts["caption"] = ("%s seconds, %s %s, two bells. One run of the sharing rule on a ring of %d holders over %d "
+                        "sweeps: at each sweep the low bell sounds the emptiest holder and the high bell the fullest, "
+                        "as scale steps away from the average (on a curve that keeps small gaps audible). They begin %d steps apart and end %d apart. There is no "
+                        "held note; the silence between them is the level they are heading for." % (
+                            facts["seconds"], facts["root"], mode_name, n, len(states) - 1, apart0, apart1))
+    facts["short"] = "%s seconds in %s %s, two bells" % (facts["seconds"], facts["root"], mode_name)
+    return write_wav(L, R, sr), facts
+
+
 def make_music(seed, trace):
+    """One of two shapes, chosen by the run's entropy. Returns (wav bytes, facts)."""
+    if trace and trace.get("states") and seed[5] % 2:
+        return music_bells(seed, trace)
+    return music_strings(seed, trace)
+
+
+def music_strings(seed, trace):
     """A WAV, in memory. One run of the sharing rule on a ring of sixteen: each move is a note
     at the receiver's pitch, larger moves louder and longer. A soft held note marks the level
     everyone is heading for. It ends on the notes of the levels the ring settled at."""
@@ -356,32 +525,14 @@ def make_music(seed, trace):
         s = 0.022 * env * (math.sin(2 * math.pi * f0 * tt) + 0.4 * math.sin(2 * math.pi * f0 * 2.003 * tt))
         L[i] += s
         R[i] += s
-    el, er = math.sqrt(sum(v * v for v in L)), math.sqrt(sum(v * v for v in R))   # even out the two sides
-    if el > 0 and er > 0:
-        k = math.sqrt(el / er)
-        L, R = [v / k for v in L], [v * k for v in R]
-    peak = max(max(map(abs, L)), max(map(abs, R)), 1e-9)
-    buf = io.BytesIO()
-    w = wave.open(buf, "wb")
-    w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
-    frames = bytearray()
-    for i in range(N):
-        frames += struct.pack("<hh", int(29000 * math.tanh(1.2 * L[i] / peak) / math.tanh(1.2)),
-                              int(29000 * math.tanh(1.2 * R[i] / peak) / math.tanh(1.2)))
-    w.writeframes(bytes(frames))
-    w.close()
     facts = dict(mode=mode_name, root=NOTE_NAMES[root % 12], seconds=round(total, 1), notes=len(events),
-                 moves_in_run=len((trace or {}).get("moves", [])), levels_at_rest=levels[:4])
-    return buf.getvalue(), facts
-
-
-def text_picture(g):
-    """The pile again, for a terminal: one character per two rows."""
-    chars = " .:#"
-    rows = []
-    for r in range(0, len(g) - 1, 2):
-        rows.append("".join(chars[max(g[r][c], g[r + 1][c])] for c in range(len(g))))
-    return "\n".join(rows)
+                 moves_in_run=len((trace or {}).get("moves", [])), levels_at_rest=levels[:4], shape="strings")
+    facts["caption"] = ("%s seconds, %s %s, plucked string. One run of the sharing rule on a ring of sixteen holders "
+                        "(%d moves; the piece plays %d notes): each move is a note at the receiver's place, larger moves "
+                        "louder and longer. A soft held note marks the root. It ends on the levels the ring came to "
+                        "rest at." % (facts["seconds"], facts["root"], mode_name, facts["moves_in_run"], facts["notes"]))
+    facts["short"] = "%s seconds in %s %s, plucked string" % (facts["seconds"], facts["root"], mode_name)
+    return write_wav(L, R, sr), facts
 
 
 # ------------------------------------------------------------------------------- the report
@@ -495,12 +646,10 @@ def build_html(R, svg, wav):
     o.append("<h3>Sources named above</h3><ul>" + "".join('<li><a href="%s">%s</a></li>' % (esc(u), esc(t)) for t, u in SOURCES) + "</ul></div>")
     pf, mf = R["pieces"]["picture"], R["pieces"]["music"]
     o.append('<h2>5. Made from this run</h2><p><span class="tag skip">Speculative and unverified: imagination, not a claim</span></p>')
-    o.append('<p class="lede">A picture and a piece of music made by a fixed recipe from this run\'s entropy and simulation data. No two runs make the same ones. They show nothing about the mathematics and nothing about a mind.</p>')
-    o.append('<div class="box">%s<p class="lede">A sandpile on a %d by %d grid: %s, settled by the toppling rule in %s topples. Colour is the number of grains left in each cell. The shore under it is the energy of one sharing run, falling sweep by sweep over %d sweeps.</p></div>' % (
-        svg, pf["grid"], pf["grid"], esc("; ".join("%d grains at row %d, column %d" % (d["grains"], d["row"], d["col"]) for d in pf["drops"])),
-        "{:,}".format(pf["topples"]), pf["sweeps_drawn"]))
-    o.append('<div class="box"><audio controls src="data:audio/wav;base64,%s"></audio><p class="lede">%s seconds, %s %s, plucked string. One run of the sharing rule on a ring of sixteen holders (%d moves; the piece plays %d notes): each move is a note at the receiver\'s place, larger moves louder and longer. A soft held note marks the root. It ends on the levels the ring came to rest at.</p></div>' % (
-        base64.b64encode(wav).decode(), mf["seconds"], esc(mf["root"]), esc(mf["mode"]), mf["moves_in_run"], mf["notes"]))
+    o.append('<p class="lede">A picture and a piece of music made by a fixed recipe from this run\'s entropy and simulation data. No two runs make the same ones. Each has two possible shapes, chosen by this run\'s entropy. They show nothing about the mathematics and nothing about a mind.</p>')
+    o.append('<div class="box">%s<p class="lede">%s</p></div>' % (svg, esc(pf["caption"])))
+    o.append('<div class="box"><audio controls src="data:audio/wav;base64,%s"></audio><p class="lede">%s</p></div>' % (
+        base64.b64encode(wav).decode(), esc(mf["caption"])))
     o.append("<footer>witness.py version %s. %s, Python %s. The proofs are checked by Lean when the device has it; this page is a record of one run and proves nothing by itself.</footer></main></body></html>" % (
         VERSION, esc(R["platform"]), esc(R["python"])))
     return "\n".join(o)
@@ -569,7 +718,7 @@ def main(argv=None):
             pp = [p for p in piles if p["N"] == N]
             by_grid[N] = dict(piles=len(pp), topples=stats([p["topples"] for p in pp]), lost=stats([p["lost"] for p in pp]))
         say("[4/5] making the picture and the piece ...")
-        svg, pfacts, grid = make_picture(seed, trace)
+        svg, pfacts, art = make_picture(seed, trace)
         wav, mfacts = make_music(seed, trace)
         skipped = [s["step"] for s in ver["steps"] if s["status"] == "SKIP"]
         tiers = {"quick": "the standard and full tiers. Lean did not check the proofs in this run: the quick tier checks files, records and Python mirrors only",
@@ -606,10 +755,9 @@ def main(argv=None):
         say("RESULT: %s  (%d passed, %d skipped, %d failed; %d simulated cases, %d violations)\n" % (
             "no failure" if R["ok"] else "SOMETHING FAILED", c["PASS"], c["SKIP"], c["FAIL"], len(rows) + len(piles), v1 + v2))
         say("5. MADE FROM THIS RUN  (speculative and unverified: imagination, not a claim)\n")
-        say(text_picture(grid))
+        say(art)
         rep = os.path.abspath(os.path.join(a.out, "report.html"))
-        say("\n  The picture: a sandpile settled in {:,} topples. The piece: {} seconds in {} {}.".format(
-            pfacts["topples"], mfacts["seconds"], mfacts["root"], mfacts["mode"]))
+        say("\n  The picture: %s. The piece: %s." % (pfacts["short"], mfacts["short"]))
         say("  To see and hear them, open:  " + rep)
         if a.open:
             for cmd in ("termux-open", "xdg-open", "open"):

@@ -63,7 +63,8 @@ def main():
         check("page: no script, no outside resource loaded", "<script" not in page and "src=\"http" not in page and "@import" not in page)
         R = json.load(open(os.path.join(tmp, "a", "report.json")))
         check("json: verdict, counts and labels", R["ok"] is True and R["simulation"]["violations"] == 0
-              and R["simulation"]["cases"] == 135 and "unverified" in R["pieces"]["label"])
+              and R["simulation"]["cases"] == 135 and "unverified" in R["pieces"]["label"]
+              and R["pieces"]["picture"]["shape"] in ("pile", "weave") and R["pieces"]["music"]["shape"] in ("strings", "bells"))
 
         # 3. the same seed repeats the simulations and the pieces exactly; another seed does not
         r2 = run(["--library", lib, "--tier", "quick", "--offline", "--seed", seed, "--out", "b"], tmp)
@@ -73,6 +74,26 @@ def main():
         check("same seed, same statistics", R["simulation"] == Rb["simulation"])
         svg2, _, _ = W.make_picture(bytes.fromhex("cd" * 32), None)
         check("another seed, another picture", hashlib.sha256(svg2.encode()).hexdigest() != h("a", "picture.svg"))
+
+        # 3b. each piece has two shapes; bytes 4 and 5 of the seed choose; all four are made whole
+        S0, _ = W.load_mirrors(lib)
+        _, _, trace = W.simulate_sharing(S0, random.Random(7), trials=1)
+        check("the trace keeps every sweep, and the total never changes", len(trace["states"]) == len(trace["energy"])
+              and len({sum(st) for st in trace["states"]}) == 1)
+        got = {}
+        for b4 in (0, 1):
+            for b5 in (0, 1):
+                sd = bytes([9, 9, 9, 9, b4, b5]) + bytes(26)
+                svg, pf, text = W.make_picture(sd, trace)
+                wav, mf = W.make_music(sd, trace)
+                got[(b4, b5)] = (pf["shape"], mf["shape"])
+                whole = (svg.startswith("<svg") and svg.rstrip().endswith("</svg>") and "made, not checked" in svg
+                         and wav[:4] == b"RIFF" and len(wav) > 200000 and text.strip() and pf["caption"] and mf["caption"])
+                check("shapes %s and %s are made whole" % got[(b4, b5)], whole)
+        check("the seed chooses among four pairings", got == {(0, 0): ("pile", "strings"), (0, 1): ("pile", "bells"),
+                                                             (1, 0): ("weave", "strings"), (1, 1): ("weave", "bells")}, str(got))
+        _, pf, _ = W.make_picture(bytes([9, 9, 9, 9, 1, 1]) + bytes(26), None)
+        check("with no run to draw from, the picture falls back to the pile", pf["shape"] == "pile")
 
         # 4. the library was not changed by any of this
         st = subprocess.run(["git", "-C", lib, "status", "--porcelain"], capture_output=True, text=True)
